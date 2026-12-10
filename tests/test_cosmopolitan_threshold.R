@@ -32,13 +32,28 @@ ok("E. suttoni (Oceania 60 / blank 5) -> 1",
 ok("P. varicosus (S.America 16 / N.America 2) -> 1",
    count_continents(rep2("South America", 16, "North America", 2)) == 1L)
 
-cat("== genuine cosmopolitans (must STAY cosmopolitan) ==\n")
-ok("P. leptodactylus (Europe 1178 / Asia 519) -> 2",
-   count_continents(rep2("Europe", 1178, "Asia", 519)) == 2L)
-ok("P. eichwaldi (Europe 11 / Asia 7) -> 2",
-   count_continents(rep2("Europe", 11, "Asia", 7)) == 2L)
-ok("P. pachypus (Asia 9 / Europe 6) -> 2",
-   count_continents(rep2("Asia", 9, "Europe", 6)) == 2L)
+cat("== two continents, one landmass (not cosmopolitan since 2026-12) ==\n")
+# These three were "genuine cosmopolitans" until Lucian, 2026-12: Europe and
+# Asia are one landmass, and their area is regional. Two continents still
+# count; the classifier reads the landmasses.
+ok("P. leptodactylus (Europe 1178 / Asia 519) -> 2 continents, 1 landmass",
+   count_continents(rep2("Europe", 1178, "Asia", 519)) == 2L &&
+   count_landmasses(rep2("Europe", 1178, "Asia", 519)) == 1L)
+ok("P. eichwaldi (Europe 11 / Asia 7) -> 2 continents, 1 landmass",
+   count_continents(rep2("Europe", 11, "Asia", 7)) == 2L &&
+   count_landmasses(rep2("Europe", 11, "Asia", 7)) == 1L)
+ok("P. pachypus (Asia 9 / Europe 6) -> 2 continents, 1 landmass",
+   count_continents(rep2("Asia", 9, "Europe", 6)) == 2L &&
+   count_landmasses(rep2("Asia", 9, "Europe", 6)) == 1L)
+ok("Europe + Asia records pool into Eurasia for the thresholds (Europe 3 / Asia 3 -> 1)",
+   count_landmasses(rep2("Europe", 3, "Asia", 3)) == 1L)
+ok("Eurasia and North America stay two landmasses",
+   count_landmasses(c(rep("Europe", 6), rep("Asia", 6), rep("North America", 6))) == 2L)
+ok("North and South America stay two landmasses",
+   count_landmasses(rep2("North America", 6, "South America", 6)) == 2L)
+ok("Asia and Oceania stay two landmasses",
+   count_landmasses(rep2("Asia", 6, "Oceania", 6)) == 2L)
+ok("blank labels stay excluded", count_landmasses(c(rep("Europe", 10), "", NA)) == 1L)
 
 cat("== threshold boundaries ==\n")
 ok("exactly 5 records AND exactly 5% counts",

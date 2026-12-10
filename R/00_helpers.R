@@ -53,8 +53,8 @@ n_distinct_geo <- function(x) {
 #'     least `min_share` of the species' labelled records.
 #'
 #' If no continent clears the bar the species is still somewhere, so the
-#' dominant one is kept and the count is 1 — never 0, which would fall through
-#' the classifier's `n_continents == 1` branch into "regional".
+#' dominant one is kept and the count is 1, never 0. (The classifier reads
+#' count_landmasses(), the same count with Europe and Asia as one.)
 #'
 #' @param cont        Character vector of per-record continent labels.
 #' @param min_records Minimum records for a continent to count (default 5).
@@ -76,6 +76,27 @@ count_continents <- function(cont, min_records = 5L, min_share = 0.05) {
   keep <- (as.integer(tb) >= min_records) & ((as.integer(tb) / length(v)) >= min_share)
   n <- as.integer(sum(keep))
   if (n == 0L) 1L else n
+}
+
+#' The landmass of a continent label, for the distribution category.
+#'
+#' Europe and Asia are one landmass: a native range that crosses from Ukraine
+#' to the Caspian is not spread over two continents, and counting them apart
+#' made the only three cosmopolitan crayfish (Pontastacus eichwaldi,
+#' P. leptodactylus, P. pachypus) cosmopolitan for that reason alone, although
+#' their area is regional (Lucian, 2026-12). North and South America stay
+#' apart: they meet only at the Isthmus of Panama, and no native range in WoC
+#' spans both.
+continent_landmass <- function(x) {
+  v <- trimws(as.character(x))
+  v[!is.na(v) & tolower(v) %in% c("europe", "asia")] <- "Eurasia"
+  v
+}
+
+#' Landmasses a species genuinely occupies: count_continents() over
+#' continent_landmass(), with the same thresholds.
+count_landmasses <- function(cont, min_records = 5L, min_share = 0.05) {
+  count_continents(continent_landmass(cont), min_records = min_records, min_share = min_share)
 }
 
 #' Build the finest human-readable basin name from Table_S3 components.

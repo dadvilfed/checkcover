@@ -72,6 +72,34 @@ if (requireNamespace("sf", quietly = TRUE)) {
   cat(sprintf("[test_classifier] 3 distinct localities: indigenous=%s non-indigenous=%s EOO=%.0f km2\n",
               me$iucn_category, mne$category, me$eoo_km2))
   pass <- pass && pass_e
+
+  # --- Part 3: the area decides; Europe + Asia is one landmass (Lucian, 2026-12)
+  # P: P. pachypus-like, 6 records in Ukraine (Europe) and 9 in Central Asia:
+  #    two continents, one landmass, EOO far above 5,000 km2 -> regional (was
+  #    cosmopolitan).
+  # S: a tiny range straddling Europe and Asia, 2 countries, EOO < 5,000 km2
+  #    -> endemic (was cosmopolitan: two continents came first).
+  # G: native on Eurasia AND North America, both above the thresholds -> still
+  #    cosmopolitan.
+  mk <- function(sp, cont, country, lon, lat) data.frame(species = sp, country = country,
+    continents = cont, longitude = lon, latitude = lat, year = 2000, temporal_status = "active",
+    stringsAsFactors = FALSE)
+  cp <- rbind(
+    mk("P", "Europe", "UA", 30 + 0:5 * 0.8, 46 + 0:5 * 0.3),
+    mk("P", "Asia", c("KZ", "TM", "KZ"), 50 + 0:8 * 1.0, 40 + 0:8 * 0.6),
+    mk("S", "Europe", "GE", 41.50 + 0:4 * 0.01, 41.50 + c(0, 0.01, 0, 0.01, 0)),
+    mk("S", "Asia", "TR", 41.55 + 0:4 * 0.01, 41.45 + c(0, 0.01, 0, 0.01, 0)),
+    mk("G", "Europe", "DE", 8 + 0:5, 48 + c(0, 1, 0, 1, 0, 1)),
+    mk("G", "North America", "US", -95 + 0:5, 35 + c(0, 1, 0, 1, 0, 1)))
+  mc <- calculate_indigenous_metrics(list(clean_data = cp, clean_sf = NULL), output_dir = tempdir())$metrics
+  pass_c <- identical(cat_of(mc, "iucn_category", "P"), "regional") &&
+            identical(cat_of(mc, "iucn_category", "S"), "endemic") &&
+            identical(cat_of(mc, "iucn_category", "G"), "cosmopolitan") &&
+            identical(as.integer(cat_of(mc, "n_continents", "P")), 2L)
+  cat(sprintf("[test_classifier] landmasses: P (Europe+Asia, EOO %.0f) = %s; S (Europe+Asia, EOO %.0f) = %s; G (Europe+N. America) = %s\n",
+              cat_of(mc, "eoo_km2", "P"), cat_of(mc, "iucn_category", "P"),
+              cat_of(mc, "eoo_km2", "S"), cat_of(mc, "iucn_category", "S"), cat_of(mc, "iucn_category", "G")))
+  pass <- pass && pass_c
 } else cat("[test_classifier] sf not installed: part 2 skipped\n")
 
 cat(sprintf("[test_classifier] %s\n", if (pass) "PASS" else "FAIL"))

@@ -60,23 +60,28 @@ calculate_indigenous_metrics <- function(result_indigenous, output_dir = "checko
         # stray or unlabelled record from making a species "cosmopolitan"
         # (Lucian, 2026-07). See count_continents() in 00_helpers.R.
         n_continents = count_continents(continents),
+        # The same, with Europe and Asia as one landmass: what the category
+        # reads (continent_landmass(), Lucian 2026-12).
+        n_landmasses = count_landmasses(continents),
         n_localities = n_distinct_localities(longitude, latitude),
         eoo_km2 = .calc_eoo(longitude, latitude),
         aoo_km2 = .calc_aoo(longitude, latitude),
         .groups = "drop"
       )
     
-    # IUCN Categorization
-    # Endemic: EOO ≤ 5,000 km² AND ≤ 2 countries AND single continent
-    # Regional: EOO > 5,000 km² AND single continent
-    # Cosmopolitan: Multiple continents
-    
+    # IUCN Categorization. The area decides (Lucian, 2026-12):
+    # Endemic: < 3 distinct localities, or EOO ≤ 5,000 km² AND ≤ 2 countries,
+    #          whatever the continents
+    # Cosmopolitan: otherwise, on two or more landmasses (Europe + Asia = one)
+    # Regional: the rest
+    # Until 2026-12 two continents came first and made a species cosmopolitan
+    # whatever its area: Europe + Asia alone did so for the three Pontastacus.
+
     log_info("Applying IUCN categorization thresholds...", module = module)
-    
+
     metrics <- metrics %>%
       mutate(
         iucn_category = case_when(
-          n_continents > 1 ~ "cosmopolitan",
           # <3 distinct localities: short-range endemic by definition. A
           # convex-hull EOO polygon needs >=3 distinct points, so eoo_km2 is NA
           # here (NOT 0). Do NOT let an undefined EOO fall through to "regional" —
@@ -84,9 +89,9 @@ calculate_indigenous_metrics <- function(result_indigenous, output_dir = "checko
           # 2026-06). Counting RECORDS here let 3-5 records at 1-2 localities
           # through to "regional" (8 taxa in 1.0); see n_distinct_localities().
           n_localities < 3 ~ "endemic",
-          !is.na(eoo_km2) & eoo_km2 <= 5000 & n_countries <= 2 & n_continents == 1 ~ "endemic",
-          n_continents == 1 ~ "regional",
-          TRUE ~ "regional"  # fallback
+          !is.na(eoo_km2) & eoo_km2 <= 5000 & n_countries <= 2 ~ "endemic",
+          n_landmasses > 1 ~ "cosmopolitan",
+          TRUE ~ "regional"
         ),
         hydrobasins_level = case_when(
           iucn_category == "endemic" ~ 10L,

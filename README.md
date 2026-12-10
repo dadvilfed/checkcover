@@ -706,8 +706,8 @@ These are decisions, not accidents — changing one changes published numbers.
 |---|---|
 | EOO, native | one convex hull on the sphere (IUCN B1); **undefined (`NA`, never 0)** below 3 unique points, and when no hemisphere contains the points (s2 would return the whole Earth); `EOO_status` says which |
 | EOO, non-indigenous | the convex hulls of the Western and Eastern Hemispheres, **summed**, split at longitude −20 / 160 (west = < −20 or ≥ 160); a side with < 3 unique points adds 0, and with no such side at all the EOO is undefined; a one-sided range keeps its single-hull value; `EOO_method` = `hemisphere_sum_20W_160E`; not mapped |
-| Distribution category | `< 3` distinct active localities ⇒ **endemic** (short-range), regardless of EOO |
-| Cosmopolitan | a continent counts only with **≥ 5 records and ≥ 5 %** of the species' labelled records; blanks excluded |
+| Distribution category | the area decides: `< 3` distinct active localities, or EOO ≤ 5,000 km² and ≤ 2 countries ⇒ **endemic**, whatever the continents; otherwise native on ≥ 2 landmasses ⇒ **cosmopolitan**; otherwise **regional** |
+| Cosmopolitan | landmasses, with **Europe + Asia as one** (Eurasia); a continent or landmass counts only with **≥ 5 records and ≥ 5 %** of the species' labelled records; blanks excluded. North and South America stay apart |
 | Non-indigenous category | `< 3` distinct localities ⇒ **local**, not widespread |
 | post-2000 | strictly `year > 2000` |
 | AOO | occupied cells on a **true equal-area 2 × 2 km lattice** (EPSG:6933), 4 km² each |
