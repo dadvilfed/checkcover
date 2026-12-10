@@ -124,9 +124,9 @@ suppressPackageStartupMessages({
       "**Spatial-temporal masking:**",
       "",
       "- Active occurrences: %d",
-      "- Suppressed (within 500 m of an extinction event, predating it): %d",
+      "- Suppressed (within an extinction claim's radius, dated before the claim): %d",
       "- Extinct claim records (excluded from all metrics): %d",
-      "- Extinction zones (500 m geodesic radius circles): %d",
+      "- Extinction zones (geodesic circles, each claim's radius, 500 m by default): %d",
       sep = "\n"
     ),
     ms$occurrences_active,
@@ -301,9 +301,9 @@ render_temporal_section <- function(delta_data, version) {
       "- **Total active occurrences (post-mask):** %d",
       "- **Total suppressed occurrences:** %d",
       "- **Total extinct claim records (excluded from all metrics):** %d",
-      "- **Extinction zones generated (500 m radius geodesic circles):** %d",
+      "- **Extinction zones generated (geodesic circles, each claim's radius, 500 m by default):** %d",
       "",
-      "Suppressed occurrences are records whose date predates an extinction event documented within 500 m of their location. Extinct claim records are the extinction events themselves: they contribute to no metrics (not EOO/AOO, not country/basin/PA counts, not occurrence counts) and act only as spatial+temporal markers for the backward mask. Records postdating an extinction event within the same radius remain active (recovery), per the simplified specification.",
+      "Suppressed occurrences are records of the same taxon within an extinction claim's radius (the radius the source declares, else 500 m) whose year precedes the claim's own year, whatever their population. Extinct claim records are the extinction events themselves: they contribute to no metrics (not EOO/AOO, not country/basin/PA counts, not occurrence counts) and act only as spatial+temporal markers for the backward mask. Records postdating an extinction event within the same radius remain active (recovery), per the simplified specification.",
       sep = "\n"
     ),
     total_act, total_supp, total_ext, total_zones
@@ -503,7 +503,7 @@ render_temporal_section <- function(delta_data, version) {
   
   if (n_supp > 0L || n_ext > 0L) {
     masking_text <- sprintf(
-      "Spatial-temporal masking has suppressed %d historical record%s within 500 m of documented extinction events; %d extinction claim record%s %s excluded from all metrics. The current assessment reflects %s active occurrence%s out of %s total records.",
+      "Spatial-temporal masking has suppressed %d historical record%s within the radius of documented extinction events (500 m unless the source declares one); %d extinction claim record%s %s excluded from all metrics. The current assessment reflects %s active occurrence%s out of %s total records.",
       n_supp,
       if (n_supp != 1L) "s" else "",
       n_ext,

@@ -8,7 +8,7 @@
 # Pinned here:
 #   * the audit's coordinate check catches every way coordinates can appear,
 #     and does NOT false-positive on reference lists (DOIs look like number pairs)
-#   * records_used.tsv, which replaces the table, is exactly three columns
+#   * records_used.tsv, which replaces the table, is exactly four columns
 #   * the pipeline no longer copies the table into <rev>/checkover/
 
 .root <- local({
@@ -81,18 +81,23 @@ ok(!.has_coord_pair("ECE3.4817 10.1016"), "numbers glued to letters are not a pa
 ok(!.has_coord_pair("200.1234, 95.1234"), "out-of-range combination is not a pair")
 ok(.has_coord_pair("180.0000, 12.1234"), "longitude 180 is legal, so that one IS a pair")
 
-# ---- records_used.tsv: exactly three columns, never coordinates ----
+# ---- records_used.tsv: exactly four columns, never coordinates ----
 ctx <- list(current_scaffolding_dir = file.path(rev, "checkover2"))
 branch <- list(clean_data = data.frame(
-  record_id = c("W2", "W1"), species = c("Sp one", "Sp one"),
-  longitude = c(22.1, 22.2), latitude = c(46.1, 46.2),
-  confidentiality_level = c(1, 2), temporal_status = c("active", "extinct"),
+  record_id = c("W2", "W1", "W3"), species = c("Sp one", "Sp one", "Sp one"),
+  longitude = c(22.1, 22.2, 22.3), latitude = c(46.1, 46.2, 46.3),
+  confidentiality_level = c(1, 2, 0), temporal_status = c("active", "extinct", "suppressed"),
+  suppressed_by_extinction = c(NA, NA, "W1"),
   stringsAsFactors = FALSE))
 suppressMessages(write_records_used(ctx, list(branch, list(clean_data = NULL))))
-ru <- read.delim(file.path(ctx$current_scaffolding_dir, "records_used.tsv"), sep = "\t")
-ok(identical(names(ru), c("record_id", "species", "state")), "records_used.tsv has exactly record_id, species, state")
-ok(identical(ru$record_id, c("W1", "W2")) && identical(ru$state, c("extinct", "active")),
+ru <- read.delim(file.path(ctx$current_scaffolding_dir, "records_used.tsv"), sep = "\t",
+                 colClasses = "character", na.strings = character(0))
+ok(identical(names(ru), c("record_id", "species", "state", "suppressed_by")),
+   "records_used.tsv has exactly record_id, species, state, suppressed_by")
+ok(identical(ru$record_id, c("W1", "W2", "W3")) && identical(ru$state, c("extinct", "active", "suppressed")),
    "rows sorted by species then id, state carried from temporal_status")
+ok(identical(ru$suppressed_by, c("", "", "W1")),
+   "suppressed_by names the masking claim's id, and only on a suppressed record (Lucian, 2026-12)")
 ok(length(names(audit_coordinate_free(file.path(rev, "checkover2"))$flags)) == 0,
    "records_used.tsv passes the coordinate check")
 

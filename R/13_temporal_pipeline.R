@@ -45,7 +45,8 @@ suppressPackageStartupMessages({
 .compute_scope_delta <- function(occurrences_current,
                                  occurrences_previous,   # NULL or tibble
                                  metrics_previous,       # NULL or list with EOO_km2/AOO_km2
-                                 scope) {
+                                 scope,
+                                 other_claims = NULL) {  # the other scope's claims: they mask here too
 
   if (is.null(occurrences_current) || nrow(occurrences_current) == 0L) {
     return(list(
@@ -74,9 +75,12 @@ suppressPackageStartupMessages({
     ))
   }
 
-  # Temporal path — full Phase 1 sequence on this scope
+  # Temporal path — full Phase 1 sequence on this scope. The mask also takes
+  # the other scope's claims; the change summaries count this scope's own.
   ext  <- parse_extinction_causes(occurrences_current)
-  occ  <- apply_spatial_temporal_mask(occurrences_current, ext)
+  occ  <- apply_spatial_temporal_mask(occurrences_current,
+                                      if (is.null(other_claims) || nrow(other_claims) == 0L) ext
+                                      else dplyr::bind_rows(ext, other_claims))
 
   changes <- detect_temporal_changes(
     current       = occ,
@@ -198,17 +202,25 @@ process_species_temporal <- function(species_clean,
     prev_full_occ %>% dplyr::filter(.data$population_status == "non-indigenous")
   } else NULL
 
-  # 4. Compute per-scope deltas for the applicable scopes
+  # 4. Compute per-scope deltas for the applicable scopes. A claim masks the
+  #    taxon's records in either population (Lucian, 2026-12), so each scope
+  #    also gets the other scope's claims for its mask.
+  claims_in <- function(occ) {
+    if (is.null(occ) || nrow(occ) == 0L) return(NULL)
+    suppressWarnings(parse_extinction_causes(occ))
+  }
   ind_result <- if (scenario %in% c(1L, 3L) &&
                     !is.null(occurrences_indigenous) &&
                     nrow(occurrences_indigenous) > 0L) {
-    .compute_scope_delta(occurrences_indigenous, prev_occ_ind, prev_metrics_ind, "indigenous")
+    .compute_scope_delta(occurrences_indigenous, prev_occ_ind, prev_metrics_ind, "indigenous",
+                         other_claims = claims_in(occurrences_non_indigenous))
   } else NULL
 
   ni_result  <- if (scenario %in% c(2L, 3L) &&
                     !is.null(occurrences_non_indigenous) &&
                     nrow(occurrences_non_indigenous) > 0L) {
-    .compute_scope_delta(occurrences_non_indigenous, prev_occ_ni, prev_metrics_ni, "non_indigenous")
+    .compute_scope_delta(occurrences_non_indigenous, prev_occ_ni, prev_metrics_ni, "non_indigenous",
+                         other_claims = claims_in(occurrences_indigenous))
   } else NULL
 
   # 5. Decide if this is overall baseline (no priors) or temporal update

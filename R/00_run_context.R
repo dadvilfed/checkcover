@@ -62,6 +62,13 @@
   "citation_all", "doi_all", "url_all"
 )
 
+# Fingerprinted only where the records hold a value: an extinction claim's
+# declared radius (2026-11). It changes what a package computes, so an edit
+# must rebuild the taxon; but as a fixed column it would add an "NA" cell to
+# every record and change every taxon's fingerprint, rebuilding the whole
+# cohort for no change in WoC.
+.FINGERPRINT_OPTIONAL_COLUMNS <- c("extirpation_buffer")
+
 # Regex Lucian's WoC platform uses to detect version folders. Anything that
 # doesn't match `^\d+\.\d+$` is ignored when listing prior versions. Since
 # 2026-09 the output root should hold nothing else anyway: runs/, cache/, logs/,
@@ -389,8 +396,11 @@ list_prior_versions <- function(root_dir, current_version = NULL) {
 #'
 #' @param sp_data Records (any number of taxa), post-ingest.
 #' @param columns Comparison columns, `.FINGERPRINT_COLUMNS` by default.
+#' @param optional Columns added after `columns` only when some record of
+#'   `sp_data` holds a value, `.FINGERPRINT_OPTIONAL_COLUMNS` by default.
 #' @return A data.frame of character columns.
-fingerprint_frame <- function(sp_data, columns = .FINGERPRINT_COLUMNS) {
+fingerprint_frame <- function(sp_data, columns = .FINGERPRINT_COLUMNS,
+                              optional = .FINGERPRINT_OPTIONAL_COLUMNS) {
   # The occurrence origin (native/alien) is `status` straight out of ingest and
   # becomes `status.x` only when the WoRMS taxonomy join adds its own `status`.
   # Without that join (taxonomy$resolve = FALSE, e.g. the demo) the origin was
@@ -406,6 +416,9 @@ fingerprint_frame <- function(sp_data, columns = .FINGERPRINT_COLUMNS) {
   if (length(available_cols) == 0L) {
     stop("None of the fingerprint columns are present in sp_data. ",
          "Expected one or more of: ", paste(columns, collapse = ", "))
+  }
+  for (k in setdiff(intersect(optional, names(sp_data)), available_cols)) {
+    if (any(.canonicalize_column(sp_data[[k]]) != "NA")) available_cols <- c(available_cols, k)
   }
 
   df <- sp_data[, available_cols, drop = FALSE]
@@ -694,13 +707,25 @@ compare_taxon_inputs <- function(prev, curr) {
   kept      <- intersect(curr$record_id, prev$record_id)
   pi <- match(kept, prev$record_id); ci <- match(kept, curr$record_id)
   other <- setdiff(intersect(names(prev), names(curr)),
-                   c("record_id", "is_extinct", "extinction_remarks", "package_id"))
+                   c("record_id", "is_extinct", "extinction_remarks", "package_id",
+                     .FINGERPRINT_OPTIONAL_COLUMNS))
   changed <- if (length(other) && length(kept))
     Reduce(`|`, lapply(other, function(k) prev[[k]][pi] != curr[[k]][ci]))
   else logical(length(kept))
   if ("extinction_remarks" %in% names(prev) && "extinction_remarks" %in% names(curr) && length(kept)) {
     same_claim <- p_claim[kept] == c_claim[kept]
     changed <- changed | (same_claim & prev$extinction_remarks[pi] != curr$extinction_remarks[ci])
+  }
+  # A claim's declared radius counts as part of the claim, like its
+  # remark. A snapshot that lacks the column (older, or no value anywhere)
+  # reads as no value.
+  if (length(kept)) {
+    same_claim <- p_claim[kept] == c_claim[kept]
+    for (k in .FINGERPRINT_OPTIONAL_COLUMNS) {
+      pv <- if (k %in% names(prev)) prev[[k]][pi] else rep("NA", length(pi))
+      cv <- if (k %in% names(curr)) curr[[k]][ci] else rep("NA", length(ci))
+      changed <- changed | (same_claim & pv != cv)
+    }
   }
 
   added_mask     <- !curr$record_id %in% prev$record_id

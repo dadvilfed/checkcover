@@ -147,6 +147,10 @@ preflight_check <- function(config = NULL, strict = TRUE, module = "PREFLIGHT") 
   enc <- check_input_encoding(config)
   for (i in seq_len(nrow(enc))) add(enc$severity[i], enc$item[i], enc$detail[i])
 
+  # ── 8. Extinction claims' radius ──────────────────────────────────────────
+  ext <- check_extinction_claims(config)
+  for (i in seq_len(nrow(ext))) add(ext$severity[i], ext$item[i], ext$detail[i])
+
   res <- if (length(findings)) do.call(rbind, findings) else
     data.frame(severity = character(), item = character(), detail = character())
 
@@ -413,6 +417,75 @@ check_input_encoding <- function(config) {
       path, bad, length(lines),
       if (sev == "FATAL") "The service takes UTF-8 only."
       else "It will be decoded as Windows-1252."))
+  }
+  done()
+}
+
+#' An extinction claim's declared radius must be readable (SERVICE_CONTRACT
+#' section 2; Lucian, 2026-11).
+#'
+#' extirpationBuffer is the radius in metres, a number > 0 (WoC sends whole
+#' metres); empty means 500 m. A claim with any other value would silently take
+#' 500 m, which is not what the source declared, so a service run refuses it; a
+#' run by hand warns, and ingest applies 500 m. A value on a record without a
+#' claim is not used, and only warned about. A claim is read as WoC reads it
+#' (is_extinction_claim()). Reads the table only when the column is present.
+#' Names records by occurrenceID, never by coordinates.
+#'
+#' @return A data frame of findings (severity, item, detail), possibly empty.
+check_extinction_claims <- function(config) {
+  f <- list()
+  add <- function(severity, item, detail) {
+    f[[length(f) + 1L]] <<- data.frame(severity = severity, item = item,
+                                       detail = detail, stringsAsFactors = FALSE)
+  }
+  done <- function() {
+    if (length(f)) do.call(rbind, f) else
+      data.frame(severity = character(), item = character(), detail = character(),
+                 stringsAsFactors = FALSE)
+  }
+  path <- config$input_file
+  if (is.null(path) || !nzchar(path) || !file.exists(path)) return(done())
+  if (!exists("parse_extirpation_buffer", mode = "function") ||
+      !exists("is_extinction_claim", mode = "function")) return(done())
+  norm <- function(nm) {
+    alias <- if (exists("DWC_INPUT_ALIASES")) DWC_INPUT_ALIASES else character(0)
+    hit <- match(tolower(sub("^(dwc|dcterms):", "", nm)), tolower(names(alias)))
+    ifelse(is.na(hit), nm, unname(alias[hit]))
+  }
+  hdr <- tryCatch(names(utils::read.delim(path, sep = "\t", nrows = 1, check.names = FALSE, quote = "")),
+                  error = function(e) NULL)
+  if (is.null(hdr) || !"Extirpation_buffer" %in% norm(hdr)) return(done())
+
+  d <- tryCatch(utils::read.delim(path, sep = "\t", quote = "", colClasses = "character",
+                                  na.strings = character(0), check.names = FALSE,
+                                  encoding = "UTF-8", comment.char = ""),
+                error = function(e) NULL)
+  if (is.null(d)) return(done())
+  names(d) <- norm(names(d))
+  col <- function(k) if (k %in% names(d)) d[[k]] else rep(NA_character_, nrow(d))
+  claim <- is_extinction_claim(col("Claim_extinction"))
+  ids <- col("WoCID")
+  name_of <- function(m) {
+    i <- ids[m]; i[is.na(i) | !nzchar(i)] <- sprintf("line %d", which(m)[is.na(i) | !nzchar(i)] + 1L)
+    paste0(paste(head(i, 10), collapse = ", "), if (sum(m) > 10) sprintf(", and %d more", sum(m) - 10) else "")
+  }
+  sev <- if (!is.null(config$service)) "FATAL" else "WARNING"
+  raw <- col("Extirpation_buffer")
+  bad <- claim & is.nan(parse_extirpation_buffer(raw))
+  if (any(bad)) {
+    add(sev, "input column 'extirpationBuffer'", sprintf(paste0(
+      "%d extinction claim(s) hold a value that is not a radius in metres (a number > 0): %s. ",
+      "Without a valid value a claim takes 500 m, which is not what the source declared. ",
+      "Leave the cell empty for 500 m. %s"),
+      sum(bad), name_of(bad),
+      if (sev == "FATAL") "The service refuses such a table." else "Ingest applies 500 m."))
+  }
+  stray <- !claim & !is.na(raw) & nzchar(trimws(raw))
+  if (any(stray)) {
+    add("WARNING", "input column 'extirpationBuffer'", sprintf(
+      "%d record(s) without an extinction claim hold a value; it is not used: %s.",
+      sum(stray), name_of(stray)))
   }
   done()
 }

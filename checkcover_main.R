@@ -646,10 +646,11 @@ if (run_env$status %in% c("NEW", "RESUME")) {
   
   # ── Apply extinction masking BEFORE Phase 2 metrics computation ────────────
   # Each species' is_extinct=TRUE records become temporal_status="extinct";
-  # records within 500m and predating the extinction become "suppressed".
+  # records of the taxon, in either population, within the claim's radius
+  # (declared, else 500 m) and dated before the claim become "suppressed".
   # Downstream metrics modules (3A/3C/4A/4C) filter on temporal_status==
   # "active" so extinct + suppressed records don't pollute AOO/EOO/counts.
-  cat("\n[EXTINCTION MASKING] Applying 500m suppression mask per active species...\n")
+  cat("\n[EXTINCTION MASKING] Applying the extinction mask per active species (claim radius, 500 m by default)...\n")
   masked <- apply_extinction_masking_to_branches(
     result_indigenous     = result_indigenous,
     result_non_indigenous = result_non_indigenous,

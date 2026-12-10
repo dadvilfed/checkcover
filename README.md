@@ -711,7 +711,7 @@ These are decisions, not accidents — changing one changes published numbers.
 | Non-indigenous category | `< 3` distinct localities ⇒ **local**, not widespread |
 | post-2000 | strictly `year > 2000` |
 | AOO | occupied cells on a **true equal-area 2 × 2 km lattice** (EPSG:6933), 4 km² each |
-| Extinction mask | records within **500 m geodesic** of an extinction event and predating it are suppressed |
+| Extinction mask | records of the same taxon, native or non-indigenous, within an extinction claim's geodesic radius (its `extirpationBuffer`, else **500 m**) and dated before the claim's year are suppressed |
 | Zero active records | terminal state: `status = Extinct`, AOO 0, EOO `NA`, no basins, mandatory disclaimer |
 | Nearest-land snap | capped at **100 km**, and rejected if the continent appears in no other record of that species |
 | Continent vocabulary | exactly six values; `Australia` is a country ⇒ `Oceania` |

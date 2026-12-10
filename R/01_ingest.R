@@ -257,9 +257,9 @@ map_woc_to_checkover <- function(woc_data, module = "MODULE1_INGEST") {
       # masking ran and (since the fingerprint sees derived is_extinct, not the
       # raw claim) extinction-flagged records fingerprinted identically → every
       # species read "unchanged" → 0 active in the next version (Lucian 2026-07).
-      is_extinct = !is.na(Claim_extinction) &
-        str_to_lower(str_trim(Claim_extinction)) %in%
-          c("extinct", "extirpated", "yes", "true", "1"),
+      # Since 2026-12 the reading is WoC's own (is_extinction_claim()): any value
+      # other than empty, 0 or no.
+      is_extinct = is_extinction_claim(Claim_extinction),
 
       # Location accuracy
       accuracy = case_when(
@@ -287,7 +287,14 @@ map_woc_to_checkover <- function(woc_data, module = "MODULE1_INGEST") {
       # is parsed from the remarks of records with an extinction claim. Kept as
       # its own column so the fingerprint sees exactly those, and an edited
       # remark on an ordinary record does not force a reprocess.
-      extinction_remarks = ifelse(is_extinct, comments, NA_character_)
+      extinction_remarks = ifelse(is_extinct, comments, NA_character_),
+
+      # An extinction claim's declared radius in metres (Lucian, 2026-11). Read
+      # on claims only, so a value on any other record changes nothing, and a
+      # taxon without one keeps its fingerprint. NA = 500 m, applied in
+      # parse_extinction_causes(); NaN = not a valid value, which the preflight
+      # refuses in a service run. A claim's year of loss is its own year.
+      extirpation_buffer = ifelse(is_extinct, parse_extirpation_buffer(Extirpation_buffer), NA_real_)
     ) %>%
 
     # Select only relevant columns for cheCkOVER
@@ -315,10 +322,21 @@ map_woc_to_checkover <- function(woc_data, module = "MODULE1_INGEST") {
       is_sensitive,
       contributor,
       comments,
-      extinction_remarks
+      extinction_remarks,
+      extirpation_buffer
     ) %>%
 
     identity()
+
+  # A run by hand gets no preflight refusal: a claim whose radius is not valid
+  # takes 500 m, and says so.
+  bad_param <- is.nan(checkover_data$extirpation_buffer)
+  if (any(bad_param)) {
+    log_warn("%d extinction claim(s) declare a radius that is not valid and take 500 m: %s",
+             sum(bad_param), paste(head(checkover_data$record_id[bad_param], 10), collapse = ", "),
+             module = module)
+    checkover_data$extirpation_buffer[bad_param] <- NA_real_
+  }
 
   # ── Validation audit ──────────────────────────────────────────────────────
   # Records used to disappear inside a single filter() that reported only a
@@ -615,7 +633,8 @@ order_for_consolidation <- function(df) {
   key_cols <- c("species", "longitude", "latitude", "year", "record_id",
                 "is_extinct", "is_type_locality", "population_status", "status",
                 "accuracy", "doi", "url", "citation", "contributor",
-                "confidentiality_level", "is_sensitive")
+                "confidentiality_level", "is_sensitive",
+                "extirpation_buffer")
   cols <- lapply(intersect(key_cols, names(df)), function(k) {
     v <- df[[k]]
     if (is.numeric(v)) v else as.character(v)

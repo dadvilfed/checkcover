@@ -41,6 +41,7 @@ DWC_INPUT_ALIASES <- c(
   confidentialityLevel    = "Confidentiality_level",
   contributor             = "Contributor",
   associatedSequences     = "NCBI_accession_code",
+  # an extinction claim's radius in metres (2026-11)
   extirpationBuffer       = "Extirpation_buffer",
   # voucher (new)
   catalogNumber           = "catalogNumber",

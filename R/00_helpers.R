@@ -590,6 +590,29 @@ normalize_doi <- function(x) {
   out
 }
 
+#' Is a claimExtinction value an extinction claim? WoC's reading (Lucian,
+#' 2026-12): any value other than empty, "0" or "no", case-insensitive. Both
+#' sides read it the same way, so they mask the same records. (Until 2026-12
+#' cheCkOVER took only extinct / extirpated / yes / true / 1; every claim WoC has
+#' sent reads "Extinct", so the two readings agreed.)
+is_extinction_claim <- function(x) {
+  v <- tolower(trimws(as.character(x)))
+  !is.na(v) & nzchar(v) & !v %in% c("0", "no")
+}
+
+#' An extinction claim's declared radius, as WoC sends it (extirpationBuffer;
+#' Lucian, 2026-11): metres, a number > 0, with "." or "," as decimal mark (WoC
+#' sends whole metres). NA where the cell is empty (the claim takes 500 m), NaN
+#' where it holds anything else.
+parse_extirpation_buffer <- function(x) {
+  s <- trimws(gsub(",", ".", as.character(x), fixed = TRUE))
+  out <- rep(NA_real_, length(s))
+  given <- !is.na(s) & nzchar(s)
+  v <- suppressWarnings(as.numeric(s[given]))
+  out[given] <- ifelse(!is.na(v) & is.finite(v) & v > 0, v, NaN)
+  out
+}
+
 #' Sentences joined by one space, skipping the empty ones.
 #'
 #' Narrative paragraphs are built from optional phrases. Pasting them with a
@@ -939,8 +962,10 @@ get_species_by_scenario <- function(scenario_table, scenario_num) {
 #' Apply per-species extinction masking to both indigenous and non-indigenous
 #' branches.
 #'
-#' Walks each active species, computes its extinction events, and applies the
-#' 500m geodesic mask to both branches' clean_data. Adds two columns:
+#' Walks each active species, gathers its extinction claims from BOTH branches,
+#' and applies the geodesic mask (each claim's radius, 500 m by default) to both
+#' branches' clean_data: a claim masks the taxon's records whatever their
+#' population. Adds two columns:
 #'   temporal_status:           "active" | "suppressed" | "extinct"
 #'   suppressed_by_extinction:  NA or extinction record_id
 #'
@@ -963,14 +988,33 @@ apply_extinction_masking_to_branches <- function(result_indigenous,
   
   module <- "EXTINCTION_MASKING"
   if (exists("log_info", mode = "function")) {
-    log_info("=== Applying extinction masking (500m geodesic) ===", module = module)
+    log_info("=== Applying extinction masking (geodesic, per-claim radius, 500 m by default) ===", module = module)
   }
   
-  # Process one branch (indigenous or non_indigenous). For each species:
+  # A claim says the taxon is gone from that locality, and one locality holds
+  # one population, so it masks the taxon's records in BOTH branches, native
+  # or non-indigenous (Lucian, 2026-12; WoC masks so on every face). Until
+  # 2026-12 a claim masked only its own branch; no claim in WoC reached a
+  # record of the other population, so no package changed. Each species'
+  # claims are therefore gathered from both branches first.
+  claims_of <- function(result_branch, sp) {
+    cd <- result_branch$clean_data
+    if (is.null(cd) || nrow(cd) == 0L || !"is_extinct" %in% names(cd)) return(NULL)
+    s <- cd[cd$species == sp & !is.na(cd$is_extinct) & cd$is_extinct == TRUE, , drop = FALSE]
+    if (nrow(s) == 0L) return(NULL)
+    tryCatch(suppressWarnings(parse_extinction_causes(s)), error = function(e) NULL)
+  }
+  ext_by_sp <- list()
+  for (sp in active_species) {
+    e <- rbind(claims_of(result_indigenous, sp), claims_of(result_non_indigenous, sp))
+    if (!is.null(e) && nrow(e) > 0L) ext_by_sp[[sp]] <- e
+  }
+
+  # Process one branch (indigenous or non_indigenous). For each species with
+  # a claim in either branch:
   #   1. Slice the branch to that species' records
-  #   2. Parse extinctions (records with is_extinct == TRUE)
-  #   3. Apply 500m mask (per-species, scoped)
-  #   4. Stitch tagged slice back into the branch's clean_data
+  #   2. Apply the mask with all of the species' claims (each its own radius)
+  #   3. Stitch tagged slice back into the branch's clean_data
   process_branch <- function(result_branch, branch_label) {
     if (is.null(result_branch) || is.null(result_branch$clean_data) ||
         nrow(result_branch$clean_data) == 0L) {
@@ -985,19 +1029,13 @@ apply_extinction_masking_to_branches <- function(result_indigenous,
     n_extinct_total    <- 0L
     n_suppressed_total <- 0L
     
-    for (sp in active_species) {
+    for (sp in names(ext_by_sp)) {
       idx <- which(cd$species == sp)
       if (length(idx) == 0L) next
       sp_slice <- cd[idx, , drop = FALSE]
-      # Need is_extinct present
       if (!"is_extinct" %in% names(sp_slice)) next
-      if (!any(!is.na(sp_slice$is_extinct) & sp_slice$is_extinct == TRUE)) next
-      
-      ext <- tryCatch(parse_extinction_causes(sp_slice),
-                      error = function(e) NULL,
-                      warning = function(w) parse_extinction_causes(sp_slice))
-      if (is.null(ext) || nrow(ext) == 0L) next
-      
+      ext <- ext_by_sp[[sp]]
+
       masked <- tryCatch(
         suppressWarnings(apply_spatial_temporal_mask(sp_slice, ext, log_unlinked = FALSE)),
         error = function(e) {

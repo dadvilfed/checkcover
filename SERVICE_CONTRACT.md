@@ -171,7 +171,7 @@ accepted for each column.
 | `catalogNumber` | — | no | text; voucher, sets basisOfRecord | — |
 | `institutionCode` | — | no | text; voucher | — |
 | `associatedSequences` | `NCBI_accession_code` | no | not used | — |
-| `extirpationBuffer` | `Extirpation_buffer` | no | not used | — |
+| `extirpationBuffer` | `Extirpation_buffer` | no | on records with an extinction claim: the radius in metres, a number > 0 (`.` or `,` as decimal mark); empty = 500 m | `extirpation_buffer`, only where a value is given |
 
 **Values that are interpreted.** Text is trimmed and compared case-insensitively:
 
@@ -184,10 +184,33 @@ accepted for each column.
 | | `type locality` | native, and a type locality |
 | | `alien`, `invasive`, `introduced`, `non-native` | alien |
 | | anything else, e.g. `cryptogenic` | unknown. The verbatim value is kept and printed |
-| `claimExtinction` | `extinct`, `extirpated`, `yes`, `true`, `1` | extinct |
-| | anything else, including empty | not extinct |
+| `claimExtinction` | anything except empty, `0` and `no` (WoC sends `Extinct`) | an extinction claim |
+| | empty, `0`, `no` | no claim |
 | `accuracy` | `high` / `medium` / `low` | exact / approximate / locality |
 | | anything else | unknown |
+
+**Extinction claims** (aligned with WoC's own engine, Lucian 2026-11/12). A
+record with an extinction claim is an atomic record of the extinction event,
+and its own `year` is the year of the loss. It counts in no metric: no EOO or
+AOO, no country, basin or protected-area count, no record count. It masks the
+records of the same taxon, native or non-indigenous, that lie within its
+radius and are dated before it:
+- **Radius:** the claim's `extirpationBuffer`, else 500 m. A claim without a
+  radius is treated exactly as one of 500 m. The distance is geodesic, the same
+  number of metres at every latitude.
+- **Masked records** are those with a year strictly before the claim's year.
+  Records of that year or later, and records of other taxa, are not touched.
+- **Masked records are kept, not deleted.** They are left out of the metrics,
+  listed as `suppressed` in `records_used.tsv` with the masking claim's
+  `occurrenceID` in `suppressed_by`, and kept with the taxon's history in the
+  state dir.
+
+A value in `extirpationBuffer` on a record without a claim is not used. A claim
+whose value cannot be read (e.g. `2 km`) makes a service run refuse the table
+(exit 2, listed by `occurrenceID` in `preflight.json`); a run by hand warns and
+applies 500 m. A declared radius is fingerprinted, so adding or changing one
+rebuilds that taxon at the next run. A taxon without one keeps its
+fingerprint, so the column itself rebuilds nothing.
 
 **Records that never reach a package**, charged to the first reason that
 applies and reported in the run's `ingest_validation_report.tsv`:
@@ -440,7 +463,7 @@ taxon's package stays in its `source_version` folder.
 
 ### `records_used.tsv`
 
-Tab-separated, UTF-8, header row. There are **exactly** three columns (the
+Tab-separated, UTF-8, header row. There are **exactly** four columns (the
 writer refuses anything else), and one row per record that entered a package
 of this revision, sorted by `species` then `record_id`.
 
@@ -448,7 +471,8 @@ of this revision, sorted by `species` then `record_id`.
 |---|---|
 | `record_id` | `occurrenceID` of the record (the survivor, for a duplicate group) |
 | `species` | the normalised name the package id is derived from |
-| `state` | `active`, `suppressed` (masked by a later extinction nearby), or `extinct` |
+| `state` | `active`, `suppressed` (masked by a later extinction claim nearby), or `extinct` (the claim itself) |
+| `suppressed_by` | for a `suppressed` record, the `occurrenceID` of the claim that masked it; empty otherwise. It corresponds one to one with WoC's `extirpated_by`. Revisions before runtime-1.4 have only the first three columns |
 
 It holds no coordinates. Added and retired records follow by anti-join against
 the `records_used.tsv` of the taxon's previous source revision.

@@ -8,7 +8,8 @@
 # DESIGN DECISIONS (defaults; flip in CONFIG if professor wants otherwise):
 #   1. Baseline storage:         RDS for occurrences, JSON for metrics
 #   2. Comparison logic:         Incremental (v1.X compares to v1.X-1, NOT v1.0)
-#   3. Spatial buffer:           Fixed 500m geodesic radius
+#   3. Spatial buffer:           Geodesic radius, per claim: the source's
+#                                extirpationBuffer, else 500 m (Lucian 2026-11)
 #   4. Unlinked extinctions:     Included in summary; logged as warning, not error
 #   5. Previous-version metrics: Cached in JSON; recomputed only if JSON missing
 #
@@ -45,6 +46,11 @@ suppressPackageStartupMessages({
   library(jsonlite)
   library(lubridate)
 })
+
+# The radius of an extinction claim that declares none. WoC policy (Lucian,
+# 2026-11): such a claim is treated exactly as one of 500 m, not as a weaker
+# category.
+EXTINCTION_DEFAULT_BUFFER_M <- 500
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -273,8 +279,13 @@ load_previous_version <- function(species_clean,
 #' cause keywords (case-insensitive), and returns the event tibble used by
 #' apply_spatial_temporal_mask() and summarize_extinctions().
 #'
+#' Each claim's radius is its declared `extirpation_buffer` (m), else
+#' EXTINCTION_DEFAULT_BUFFER_M; its year of loss is its own `year` (WoC policy,
+#' Lucian 2026-11/12: a claim is an atomic record of the extinction event).
+#'
 #' @param occurrences A cheCkOVER occurrence dataframe with at minimum
-#'   `record_id`, `latitude`, `longitude`, `year`, `is_extinct`, `comments`.
+#'   `record_id`, `latitude`, `longitude`, `year`, `is_extinct`, `comments`;
+#'   `extirpation_buffer` is read when present.
 #' @return Tibble with `record_id`, `latitude`, `longitude`, `extinction_year`,
 #'   `cause_category`, `cause_detail`, `comments_raw`, `buffer_radius_m`.
 #' @export
@@ -303,6 +314,14 @@ parse_extinction_causes <- function(occurrences) {
   # Comments column may be missing on some inputs — handle gracefully
   if (!"comments" %in% names(ext_raw)) ext_raw$comments <- NA_character_
   if (!"species"  %in% names(ext_raw)) ext_raw$species  <- NA_character_
+
+  # The claim's declared radius, else the default. The cleaned table is read
+  # back as text, so coerce.
+  r <- if ("extirpation_buffer" %in% names(ext_raw)) {
+    suppressWarnings(as.numeric(ext_raw$extirpation_buffer))
+  } else rep(NA_real_, nrow(ext_raw))
+  ext_raw$buffer_radius_m <- ifelse(is.na(r), EXTINCTION_DEFAULT_BUFFER_M, r)
+  ext_raw$extinction_year <- ext_raw$year
   
   classify_cause <- function(cmt) {
     if (is.na(cmt) || nchar(stringr::str_trim(cmt)) == 0L) return("unknown")
@@ -320,9 +339,7 @@ parse_extinction_causes <- function(occurrences) {
     dplyr::mutate(
       cause_category  = vapply(.data$comments, classify_cause, character(1)),
       cause_detail    = .data$comments,
-      comments_raw    = .data$comments,
-      extinction_year = .data$year,
-      buffer_radius_m = 500
+      comments_raw    = .data$comments
     ) %>%
     dplyr::transmute(
       record_id       = .data$record_id,
@@ -339,12 +356,15 @@ parse_extinction_causes <- function(occurrences) {
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# TASK 1.3B: SPATIAL-TEMPORAL MASKING (500 m geodesic radius)
+# TASK 1.3B: SPATIAL-TEMPORAL MASKING (geodesic radius per claim)
 # ──────────────────────────────────────────────────────────────────────────────
 
-#' Suppress occurrences within 500 m geodesic radius of an extinction event
+#' Suppress occurrences within an extinction claim's geodesic radius
 #'
-#' Membership is decided by true great-circle distance from the extinction
+#' Each claim carries its radius (`buffer_radius_m`: the source's declared one,
+#' else 500 m) and its year (`extinction_year`) from parse_extinction_causes().
+#' Membership is decided by
+#' true great-circle distance from the extinction
 #' point, via `sf::st_distance()` on EPSG:4326, so the radius is the same number
 #' of metres on the ground at every latitude. (It was previously an
 #' `sf::st_buffer()` in EPSG:3857, whose units are metres only at the equator —
@@ -476,9 +496,9 @@ apply_spatial_temporal_mask <- function(occurrences,
     if (!any(suppress) && log_unlinked) {
       unlinked_count <- unlinked_count + 1L
       warning(sprintf(
-        "Unlinked extinction: record_id=%s at (%.4f, %.4f), year=%s — no occurrences in 500 m radius with year < %s.",
+        "Unlinked extinction: record_id=%s at (%.4f, %.4f), year=%s — no occurrences in %s m radius with year < %s.",
         ext$record_id, ext$latitude, ext$longitude,
-        ext$extinction_year, ext$extinction_year
+        ext$extinction_year, format(r_m), ext$extinction_year
       ))
     }
     

@@ -651,9 +651,12 @@ export_species_packages <- function(ctx,
 #' exact coordinates (Lucian, 2026-09, UVT server setup, section 05). One row per
 #' record that entered a package of THIS revision, after ingest cleaning:
 #'
-#'   record_id  the source occurrence id (WoCID / occurrenceID)
-#'   species    the normalised name the package folder is derived from
-#'   state      active | suppressed | extinct
+#'   record_id      the source occurrence id (WoCID / occurrenceID)
+#'   species        the normalised name the package folder is derived from
+#'   state          active | suppressed | extinct
+#'   suppressed_by  for a suppressed record, the record_id of the extinction
+#'                  claim that masked it; empty otherwise. WoC compares it one to
+#'                  one with its own extirpated_by (Lucian, 2026-12).
 #'
 #' That is all a consumer needs to tell what changed between revisions: the set
 #' of ids per species and their state, compared by anti-join. No coordinates, no
@@ -672,17 +675,22 @@ write_records_used <- function(ctx, branches, module = "MODULE9_PACKAGES") {
                module = module)
       rep("active", nrow(cd))
     }
-    data.frame(record_id = as.character(cd$record_id),
-               species   = as.character(cd$species),
-               state     = state,
+    by <- if ("suppressed_by_extinction" %in% names(cd)) as.character(cd$suppressed_by_extinction)
+          else rep(NA_character_, nrow(cd))
+    by[state != "suppressed"] <- NA_character_
+    data.frame(record_id     = as.character(cd$record_id),
+               species       = as.character(cd$species),
+               state         = state,
+               suppressed_by = by,
                stringsAsFactors = FALSE)
   })
   out <- do.call(rbind, rows[!vapply(rows, is.null, logical(1))])
   if (is.null(out)) out <- data.frame(record_id = character(), species = character(),
-                                      state = character(), stringsAsFactors = FALSE)
+                                      state = character(), suppressed_by = character(),
+                                      stringsAsFactors = FALSE)
 
-  # The contract is exactly these three columns. Anything else is a leak.
-  stopifnot(identical(names(out), c("record_id", "species", "state")))
+  # The contract is exactly these four columns. Anything else is a leak.
+  stopifnot(identical(names(out), c("record_id", "species", "state", "suppressed_by")))
 
   bad_state <- !out$state %in% c("active", "suppressed", "extinct")
   if (any(bad_state)) {
